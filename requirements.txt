@@ -1,0 +1,10 @@
+spacy 
+langdetect 
+networkx 
+matplotlib 
+numpy 
+pandas 
+plotly 
+MarkupSafe 
+pydantic 
+numba 

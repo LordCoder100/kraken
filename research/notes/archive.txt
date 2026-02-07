@@ -1,0 +1,259 @@
+ def tokenize_with_charges(self, charges_list: List[Tuple[str, Tuple[str, str]]]) -> List[str]:
+        final_tokens: List[str] = []
+        i = 0
+        n = len(charges_list) # Ця довжина буде змінюватись динамічно!
+
+        while i < n:
+                
+                curr_word, (curr_pos, curr_charge) = charges_list[i]
+                
+                # 0. БАР'ЄР (PUNCT), АЛЕ НЕ ДЕФІС!
+                # Якщо це дефіс "-", ми пропускаємо цей чек, щоб спрацювала логіка "Моста"
+                if (curr_pos == "PUNCT" and curr_word != "-") or \
+                    (i+1 < n and charges_list[i+1][1][0] == "PUNCT" and charges_list[i+1][0] != "-"):
+                    final_tokens.append(curr_word)
+                    i += 1
+                    continue
+                is_bridge = False
+                if i + 2 < n:
+                    connector_word, (conn_pos, conn_charge) = charges_list[i + 1]
+                    target_word, (target_pos, target_charge) = charges_list[i + 2]
+                    
+                    # Список дозволених "мостів". 
+                    # Можна розширити: "in", "for", "by", але "of" і "and" - це база.
+                    allowed_bridges = ["of", "and", "&"] 
+                    
+                    # Умова: (-) + [bridge] + (-)
+                    if (curr_charge == "-") and \
+                    (connector_word.lower() in allowed_bridges) and \
+                    (target_charge == "-"):
+                        is_bridge = True
+            
+                if is_bridge:
+                # Злиття 3-х елементів
+                # Беремо конектор з charges_list[i+1], бо ми його вже витягли у змінну
+                    connector_text = charges_list[i+1][0]
+                    target_text = charges_list[i+2][0]
+                    target_info = charges_list[i+2][1] # Заряд беремо від останнього слова
+
+                    merged_word = f"{curr_word} {connector_text} {target_word}"
+                    
+                    charges_list[i] = (merged_word, target_info)
+                    del charges_list[i + 1] # видаляємо 'of'
+                    del charges_list[i + 1] # видаляємо 'America' (індекс зсунувся)
+                    n -= 2
+                
+                # Recoil (Віддача) - на випадок "The United States of America"
+                    if i > 0: i -= 1 
+                    continue
+
+
+
+
+                if i + 1 < n:
+                    next_word, (next_pos, next_charge) = charges_list[i + 1]
+                    
+                    # --- НОВІ ПРАВИЛА ---
+
+                    # 1. ІНВЕРТОР (shall + not, is + not)
+                    # (+) + (PART/not)
+                    is_inverter = (curr_charge == "+") and (next_pos == "PART") # PART це зазвичай 'not' або 'n't'
+                    
+                    # 2. ОРБІТАЛЬНЕ ЗАХОПЛЕННЯ (Article + 5, Windows + 11)
+                    # (-) + (NUM)
+                    is_orbital = (curr_charge == "-") and (next_pos == "NUM")
+
+                    # 3. КОВАЛЕНТНИЙ ЗВ'ЯЗОК (Third + - + party)
+                    # Перевіряємо на 3 кроки: Word + Hyphen + Word
+                    is_covalent = False
+                    if i + 2 < n:
+                        hyphen_word = next_word
+                        target_word = charges_list[i+2][0]
+                        if hyphen_word == "-":
+                            is_covalent = True # Примусове злиття!
+
+                    # --- СТАРІ ПРАВИЛА ---
+                    is_gravity = (curr_charge == "-") and (next_charge == "-")
+                    is_enrichment = (curr_charge == "0" and curr_pos in ["ADJ", "NUM"]) and (next_charge == "-")
+                    is_dipole = (curr_charge == "+") and (next_charge == "-") and (next_pos == "PRON")
+                    
+                    # --- ВИКОНАННЯ ЗЛИТТЯ ---
+                    
+                    if is_covalent:
+                        # Спецобробка для дефіса (3 елементи)
+                        merged_word = f"{curr_word}{hyphen_word}{target_word}" # Без пробілів! third-party
+                        charges_list[i] = (merged_word, (charges_list[i+2][1])) # Беремо тип останнього слова
+                        del charges_list[i+1] # видаляємо дефіс
+                        del charges_list[i+1] # видаляємо друге слово
+                        n -= 2
+                        if i > 0: i -= 1 # Recoil
+                        continue
+
+                    if is_gravity or is_enrichment or is_dipole or is_orbital or is_inverter:
+                        # Стандартне злиття (2 елементи)
+                        separator = " "
+                        
+                        # Для "don't" (do + n't) пробіл не треба, але spaCy розбиває їх хитро.
+                        # Поки залишимо пробіл для простоти, окрім спецвипадків.
+                        
+                        merged_word = f"{curr_word}{separator}{next_word}"
+                        
+                        # Визначаємо заряд:
+                        # Якщо це Inverter, заряд залишається (+) (shall not -> діє, просто інвертовано)
+                        # Якщо це Orbital, заряд залишається (-) (Article 5 -> це все ще Article)
+                        new_info = (curr_pos, curr_charge) if (is_inverter or is_orbital) else (next_pos, next_charge)
+                        
+                        charges_list[i] = (merged_word, new_info)
+                        del charges_list[i + 1]
+                        n -= 1
+                        if i > 0: i -= 1 # Recoil
+                        continue
+
+        result = []
+        for text, (pos, charge) in charges_list:
+            result.append((text, pos, charge))
+        return result
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# def tokenize_with_charges(self, charges_list: List[Tuple[str, Tuple[str, str]]]) -> List[Tuple[str, str, str]]:
+    #     i = 0
+    #     n = len(charges_list) # Ця довжина буде змінюватись динамічно!
+
+    #     while i < n:
+    #         curr_word, (curr_pos, curr_charge) = charges_list[i]
+            
+    #         # --- 0. БАР'ЄР (PUNCT) ---
+    #         # Якщо це кома/крапка (але не дефіс!), ми просто йдемо далі.
+    #         # Бар'єр блокує будь-яке злиття.
+    #         is_hyphen = (curr_word == "-")
+    #         next_is_barrier = False
+    #         if i + 1 < n:
+    #              # Перевірка, чи наступне слово - бар'єр (і не дефіс)
+    #              next_p = charges_list[i+1][1][0]
+    #              next_w = charges_list[i+1][0]
+    #              if next_p == "PUNCT" and next_w != "-":
+    #                  next_is_barrier = True
+
+    #         if (curr_pos == "PUNCT" and not is_hyphen) or next_is_barrier:
+    #             i += 1
+    #             continue
+
+    #         # --- 1. ПРАВИЛО МОСТА (Lookahead +2) ---
+    #         # Перевіряємо ДО звичайних правил, бо це специфічна структура
+    #         is_bridge = False
+    #         if i + 2 < n:
+    #             connector_word, (conn_pos, conn_charge) = charges_list[i + 1]
+    #             target_word, (target_pos, target_charge) = charges_list[i + 2]
+                
+    #             allowed_bridges = ["of", "and", "&"] 
+                
+    #             # Умова: (-) + [bridge] + (-)
+    #             if (curr_charge == "-") and \
+    #                (connector_word.lower() in allowed_bridges) and \
+    #                (target_charge == "-"):
+    #                 is_bridge = True
+            
+    #         if is_bridge:
+    #             # Злиття 3-х елементів
+    #             connector_text = charges_list[i+1][0]
+    #             target_text = charges_list[i+2][0]
+    #             target_info = charges_list[i+2][1] # Заряд від останнього
+
+    #             merged_word = f"{curr_word} {connector_text} {target_text}"
+                
+    #             charges_list[i] = (merged_word, target_info)
+    #             del charges_list[i + 1] # видаляємо 'of'
+    #             del charges_list[i + 1] # видаляємо 'America'
+    #             n -= 2
+                
+    #             # Recoil
+    #             if i > 0: i -= 1 
+    #             continue
+
+    #         # --- 2. СТАНДАРТНА ФІЗИКА (Lookahead +1) ---
+    #         if i + 1 < n:
+    #             next_word, (next_pos, next_charge) = charges_list[i + 1]
+                
+    #             # a) Ковалентний зв'язок (Дефіс)
+    #             is_covalent = False
+    #             if i + 2 < n:
+    #                 hyphen_word = next_word
+    #                 target_word_cov = charges_list[i+2][0]
+    #                 if hyphen_word == "-":
+    #                     is_covalent = True
+
+    #             # b) Інші сили
+    #             is_inverter = (curr_charge == "+") and (next_pos == "PART")
+    #             is_orbital = (curr_charge == "-") and (next_pos == "NUM")
+    #             is_gravity = (curr_charge == "-") and (next_charge == "-")
+    #             is_enrichment = (curr_charge == "0" and curr_pos in ["ADJ", "NUM"]) and (next_charge == "-")
+    #             is_dipole = (curr_charge == "+") and (next_charge == "-") and (next_pos == "PRON")
+
+    #             # ВИКОНАННЯ
+    #             if is_covalent:
+    #                 # 3 елементи через дефіс
+    #                 merged_word = f"{curr_word}{next_word}{charges_list[i+2][0]}"
+    #                 charges_list[i] = (merged_word, charges_list[i+2][1])
+    #                 del charges_list[i+1]
+    #                 del charges_list[i+1]
+    #                 n -= 2
+    #                 if i > 0: i -= 1
+    #                 continue
+
+    #             if is_gravity or is_enrichment or is_dipole or is_orbital or is_inverter:
+    #                 # 2 елементи
+    #                 separator = " "
+    #                 merged_word = f"{curr_word}{separator}{next_word}"
+                    
+    #                 new_info = (curr_pos, curr_charge) if (is_inverter or is_orbital) else (next_pos, next_charge)
+                    
+    #                 charges_list[i] = (merged_word, new_info)
+    #                 del charges_list[i + 1]
+    #                 n -= 1
+    #                 if i > 0: i -= 1
+    #                 continue
+
+    #         # --- 3. ЗАПОВІЖНИК (Fallthrough) ---
+    #         # Якщо жодне правило не спрацювало - просто йдемо далі
+    #         i += 1
+        
+    #     # --- ФІНАЛЬНИЙ РЕЗУЛЬТАТ ---
+    #     # Повертаємо чисті дані для графа
+    #     result = []
+    #     for text, (pos, charge) in charges_list:
+    #         result.append((text, pos, charge))
+    #     return result

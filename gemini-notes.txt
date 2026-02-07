@@ -1,0 +1,110 @@
+# SYSTEM CONTEXT: ScarfaceAI Architecture (SNN Bio-mimetic)
+
+**Status:** Ми розробляємо біологічно достовірну SNN (Spiking Neural Network), яка працює БЕЗ векторів і матриць. Ми використовуємо принципи фізики (Опір, Напруга) та топології графа.
+
+## 🧠 Core Philosophy
+1.  **No Vectors:** Ми не використовуємо Embeddings. Сенс кодується топологією та "енергією" (Voltage) слів.
+2.  **Physics > Math:** Синапс — це резистор (Закон Ома). Навчання — це зміна опору та фізичне обрізання (Pruning) мертвих зв'язків.
+3.  **RL & STDP:** Навчання відбувається через Reward/Punishment. Ми підсилюємо тільки ті зв'язки, де залишився "хімічний слід" (Trace) від недавньої активності.
+
+## 🛠️ Implemented Architecture
+
+### 1. Synapse (Пам'ять та Зв'язок)
+- **Resistance (R):** Замість ваги. Чим менший опір, тим кращий зв'язок. Якщо $R > 10.0$ — синапс вмирає (Pruning).
+- **Trace (t):** Короткочасна пам'ять ("температура"). Нагрівається при передачі сигналу, холоне з часом.
+- **Physics:** $I = U / R$ (Струм = Напруга / Опір).
+- **Learning:** Reward зменшує опір активних синапсів. Punishment збільшує його.
+
+### 2. Neuron (Процесор)
+- **Voltage (V):** Інтегрує вхідні сигнали. Якщо $V > Threshold$ — стріляє.
+- **Receptive Field:** "Енергетична чутливість". Нейрон реагує на конкретні слова з різною силою (напр., "CRITICAL" дає 5.0V, "is" дає 0.1V).
+- **PoS Gating:** Нейрон надає перевагу різноманітності (комбінація NOUN+VERB+ADJ пробиває поріг краще, ніж купа NOUN).
+- **Response Bank (Broca's Area):** Зберігає шаблони відповідей ("ua", "en") і дані (`data_payload`).
+
+### 3. Broca's Area (Декодер)
+- **Winner-Take-All:** Знаходить нейрон з найвищою напругою (або той, що вистрелив).
+- **Context Awareness:** Дивиться, який вхідний нейрон активний (`Input:UA` чи `Input:EN`), і витягує відповідний шаблон з нейрона-переможця.
+
+### 4. Smart Tokenizer (Вухо/Сенсор)
+- Перетворює текст на словник напруги (`str -> float`).
+- Використовує Regex для бусту важливих слів (модальні дієслова, заперечення).
+
+---
+
+## 💻 Current Codebase (Reference)
+
+```python
+from typing import List, Any, Optional, Dict, Set
+import numpy as np
+
+# --- 1. SYNAPSE (RESISTOR) ---
+class Synapse:
+    def __init__(self, source, target, resistance: float = 1.0):
+        self.source = source
+        self.target = target
+        self.resistance = resistance  # Ohm
+        self.min_r, self.max_r = 0.1, 10.0
+        self.trace = 0.0 # STDP Trace
+
+    def transmit(self, input_voltage: float):
+        """Ohm's Law: I = U / R"""
+        if self.resistance >= self.max_r: return
+        output_current = input_voltage / self.resistance
+        self.target.receive_impulse(output_current)
+        self.trace = 1.0 # Heat up
+
+    def decay_trace(self):
+        self.trace *= 0.9
+
+    def modulate(self, reward: float) -> bool:
+        """Returns True if synapse should be pruned"""
+        if self.trace > 0.1:
+            # Reward (-) reduces resistance, Punishment (+) increases it
+            delta = -(reward * 0.5 * self.trace)
+            self.resistance += delta
+            self.resistance = max(self.min_r, self.resistance)
+            if self.resistance >= self.max_r: return True # Prune
+        return False
+
+# --- 2. NEURON (INTEGRATOR) ---
+class Neuron:
+    def __init__(self, uid, label, pos_tag):
+        self.uid = uid; self.label = label; self.pos_tag = pos_tag
+        self.voltage = 0.0
+        self.threshold = 2.5
+        self.synapses: List[Synapse] = [] # List of Synapse objects
+        self.receptive_field: Dict[str, float] = {} # Word -> Voltage sensitivity
+        self.response_bank: Dict[str, str] = {} # Context -> Template
+
+    def connect(self, other, resistance=1.0):
+        self.synapses.append(Synapse(self, other, resistance))
+
+    def receive_semantic_signal(self, input_charges: Dict[str, float]):
+        """Direct stimulation from Tokenizer"""
+        for word, volts in input_charges.items():
+            if word in self.receptive_field:
+                self.voltage += volts * self.receptive_field[word]
+
+    def receive_impulse(self, charge: float):
+        self.voltage += charge
+
+    def tick(self):
+        # 1. Trace Decay
+        for s in self.synapses: s.decay_trace()
+        
+        # 2. Fire Logic
+        if self.voltage >= self.threshold:
+            output = 1.0 # Action Potential
+            for s in self.synapses: s.transmit(output)
+            self.voltage = 0.0 # Reset
+        else:
+            self.voltage *= 0.8 # Leak
+
+    def learn(self, reward: float):
+        """Pruning logic"""
+        self.synapses = [s for s in self.synapses if not s.modulate(reward)]
+
+    def get_speech(self, contexts: List[str]) -> str:
+        for ctx in contexts:
+            if ctx in self.response_bank: return self.response_bank[ctx]
+        return self.label
